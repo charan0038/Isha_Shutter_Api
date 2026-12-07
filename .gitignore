@@ -1,0 +1,31 @@
+## .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+## Rider / VS Code
+.idea/
+.vscode/
+
+## Local uploads (keep default company logo)
+IshaShutter.Api/wwwroot/uploads/*
+!IshaShutter.Api/wwwroot/uploads/isha-shutters-logo.jpg
+
+## OS
+Thumbs.db
+.DS_Store
