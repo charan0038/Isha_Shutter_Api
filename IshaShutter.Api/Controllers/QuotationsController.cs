@@ -17,12 +17,18 @@ public class QuotationsController : ControllerBase
     private readonly AppDbContext _db;
     private readonly IDocumentNumberService _docNumbers;
     private readonly IAuditService _audit;
+    private readonly ICurrentUserService _currentUser;
 
-    public QuotationsController(AppDbContext db, IDocumentNumberService docNumbers, IAuditService audit)
+    public QuotationsController(
+        AppDbContext db,
+        IDocumentNumberService docNumbers,
+        IAuditService audit,
+        ICurrentUserService currentUser)
     {
         _db = db;
         _docNumbers = docNumbers;
         _audit = audit;
+        _currentUser = currentUser;
     }
 
     [HttpGet]
@@ -331,7 +337,7 @@ public class QuotationsController : ControllerBase
         var quot = await _db.Quotations.Include(q => q.Items).FirstOrDefaultAsync(q => q.QuotationId == id);
         if (quot == null) return NotFound();
 
-        if (quot.Status == "INVOICED")
+        if (quot.Status == "INVOICED" && !_currentUser.IsAdmin)
             return BadRequest(new { message = "Cannot delete an invoiced quotation." });
 
         quot.IsDeleted = true;

@@ -36,5 +36,6 @@ public class CurrentUserService : ICurrentUserService
         .Where(id => id > 0)
         .ToList() ?? new List<int>();
 
-    public bool IsAdmin => _httpContextAccessor.HttpContext?.User?.IsInRole("Admin") ?? false;
+    public bool IsAdmin => _httpContextAccessor.HttpContext?.User?
+        .Claims.Any(c => c.Type == ClaimTypes.Role && c.Value.Trim().Equals("Admin", StringComparison.OrdinalIgnoreCase)) ?? false;
 }

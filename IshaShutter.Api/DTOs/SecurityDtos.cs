@@ -84,6 +84,8 @@ public record DashboardSummaryDto(
     int TotalCustomersCount,
     List<InvoiceListDto> RecentInvoices,
     List<QuotationListDto> RecentQuotations,
-    List<MonthlyRevenueDto> MonthlyRevenue);
+    List<MonthlyRevenueDto> MonthlyRevenue,
+    int TotalItemsCount = 0,
+    decimal TotalQuotedThisMonth = 0m);
 
-public record MonthlyRevenueDto(string Month, decimal Invoiced, decimal Collected);
+public record MonthlyRevenueDto(string Month, decimal Invoiced, decimal Collected, decimal Quoted = 0m);

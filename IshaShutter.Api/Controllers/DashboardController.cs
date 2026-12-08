@@ -46,7 +46,13 @@ public class DashboardController : ControllerBase
         var openQuotationsCount = await _db.Quotations.AsNoTracking()
             .CountAsync(q => q.Status == "DRAFT" || q.Status == "SENT" || q.Status == "APPROVED");
 
+        var monthQuoted = await _db.Quotations.AsNoTracking()
+            .Where(q => q.QuotDate >= monthStart && q.Status != "REJECTED")
+            .SumAsync(q => (decimal?)q.TotalAmount) ?? 0m;
+
         var totalCustomersCount = await _db.Customers.AsNoTracking().CountAsync(c => c.IsActive);
+
+        var totalItemsCount = await _db.Items.AsNoTracking().CountAsync(i => i.IsActive);
 
         var recentInvoices = await activeInvoicesQuery
             .OrderByDescending(i => i.InvoiceDate)
@@ -111,13 +117,20 @@ public class DashboardController : ControllerBase
             .Select(g => new { g.Key.Year, g.Key.Month, Sum = g.Sum(x => x.Amount) })
             .ToListAsync();
 
+        var quotByMonth = await _db.Quotations.AsNoTracking()
+            .Where(q => q.QuotDate >= sixMonthsAgo && q.Status != "REJECTED")
+            .GroupBy(q => new { q.QuotDate.Year, q.QuotDate.Month })
+            .Select(g => new { g.Key.Year, g.Key.Month, Sum = g.Sum(x => x.TotalAmount) })
+            .ToListAsync();
+
         var monthly = new List<MonthlyRevenueDto>();
         for (int i = 5; i >= 0; i--)
         {
             var m = monthStart.AddMonths(-i);
             var invSum = invByMonth.FirstOrDefault(x => x.Year == m.Year && x.Month == m.Month)?.Sum ?? 0m;
             var colSum = payByMonth.FirstOrDefault(x => x.Year == m.Year && x.Month == m.Month)?.Sum ?? 0m;
-            monthly.Add(new MonthlyRevenueDto(m.ToString("MMM yyyy"), invSum, colSum));
+            var quotSum = quotByMonth.FirstOrDefault(x => x.Year == m.Year && x.Month == m.Month)?.Sum ?? 0m;
+            monthly.Add(new MonthlyRevenueDto(m.ToString("MMM yyyy"), invSum, colSum, quotSum));
         }
 
         return Ok(new DashboardSummaryDto(
@@ -129,6 +142,8 @@ public class DashboardController : ControllerBase
             totalCustomersCount,
             recentInvoices,
             recentQuotations,
-            monthly));
+            monthly,
+            totalItemsCount,
+            monthQuoted));
     }
 }

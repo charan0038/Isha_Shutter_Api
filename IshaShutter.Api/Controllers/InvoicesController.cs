@@ -18,7 +18,10 @@ public class InvoicesController : ControllerBase
     private readonly IDocumentNumberService _docNumbers;
     private readonly IAuditService _audit;
 
-    public InvoicesController(AppDbContext db, IDocumentNumberService docNumbers, IAuditService audit)
+    public InvoicesController(
+        AppDbContext db,
+        IDocumentNumberService docNumbers,
+        IAuditService audit)
     {
         _db = db;
         _docNumbers = docNumbers;
@@ -353,11 +356,9 @@ public class InvoicesController : ControllerBase
             .FirstOrDefaultAsync(i => i.InvoiceId == id);
         if (inv == null) return NotFound();
 
-        if (inv.Payments.Any())
-            return BadRequest(new { message = "Cannot delete invoice with recorded payments. Cancel or remove payments first." });
-
         inv.IsDeleted = true;
         foreach (var item in inv.Items) item.IsDeleted = true;
+        foreach (var payment in inv.Payments) payment.IsDeleted = true;
 
         await _db.SaveChangesAsync();
         await _audit.LogAsync("DELETE", "Invoices", inv.InvoiceId.ToString(), $"Deleted invoice {inv.InvoiceNo}.");
