@@ -12,6 +12,11 @@ using Npgsql;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddMemoryCache();
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+});
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddScoped<IDocumentNumberService, DocumentNumberService>();
@@ -126,6 +131,7 @@ if (!EF.IsDesignTime)
 app.UseSwagger();
 app.UseSwaggerUI();
 
+app.UseResponseCompression();
 app.UseCors("FrontendPolicy");
 
 var wwwrootPath = Path.Combine(app.Environment.ContentRootPath, "wwwroot");

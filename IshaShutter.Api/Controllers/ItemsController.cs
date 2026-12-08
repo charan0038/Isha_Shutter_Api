@@ -27,7 +27,7 @@ public class ItemsController : ControllerBase
     public async Task<ActionResult<List<ItemDto>>> Lookup()
     {
         var list = await _db.Items
-            .Include(i => i.Unit)
+            .AsNoTracking()
             .Where(i => i.IsActive)
             .OrderBy(i => i.ItemName)
             .Select(i => new ItemDto(
@@ -41,7 +41,7 @@ public class ItemsController : ControllerBase
     [RequirePrivilege("ITEMS", PrivilegeAction.View)]
     public async Task<ActionResult<List<ItemDto>>> GetAll([FromQuery] string? search)
     {
-        var query = _db.Items.Include(i => i.Unit).AsQueryable();
+        var query = _db.Items.AsNoTracking().AsQueryable();
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim();

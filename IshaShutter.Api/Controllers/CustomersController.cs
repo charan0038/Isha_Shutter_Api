@@ -27,17 +27,22 @@ public class CustomersController : ControllerBase
     public async Task<ActionResult<List<CustomerDto>>> Lookup()
     {
         var list = await _db.Customers
+            .AsNoTracking()
             .Where(c => c.IsActive)
             .OrderBy(c => c.CustomerName)
+            .Select(c => new CustomerDto(
+                c.CustomerId, c.CustomerCode, c.CustomerName, c.Phone, c.AltPhone,
+                c.Email, c.Gstin, c.AddressLine1, c.AddressLine2, c.City,
+                c.State, c.StateCode, c.Pincode, c.IsActive))
             .ToListAsync();
-        return Ok(list.Select(c => c.ToDto()).ToList());
+        return Ok(list);
     }
 
     [HttpGet]
     [RequirePrivilege("CUSTOMERS", PrivilegeAction.View)]
     public async Task<ActionResult<List<CustomerDto>>> GetAll([FromQuery] string? search, [FromQuery] bool? activeOnly)
     {
-        var query = _db.Customers.AsQueryable();
+        var query = _db.Customers.AsNoTracking().AsQueryable();
         if (activeOnly == true) query = query.Where(c => c.IsActive);
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -50,8 +55,14 @@ public class CustomersController : ControllerBase
                 (c.City != null && c.City.Contains(s)));
         }
 
-        var list = await query.OrderBy(c => c.CustomerName).ToListAsync();
-        return Ok(list.Select(c => c.ToDto()).ToList());
+        var list = await query
+            .OrderBy(c => c.CustomerName)
+            .Select(c => new CustomerDto(
+                c.CustomerId, c.CustomerCode, c.CustomerName, c.Phone, c.AltPhone,
+                c.Email, c.Gstin, c.AddressLine1, c.AddressLine2, c.City,
+                c.State, c.StateCode, c.Pincode, c.IsActive))
+            .ToListAsync();
+        return Ok(list);
     }
 
     [HttpGet("{id:int}")]

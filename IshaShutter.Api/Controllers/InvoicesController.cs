@@ -32,11 +32,7 @@ public class InvoicesController : ControllerBase
         [FromQuery] string? paymentStatus,
         [FromQuery] string? status)
     {
-        var query = _db.Invoices
-            .Include(i => i.Customer)
-            .Include(i => i.Quotation)
-            .Include(i => i.Items)
-            .AsQueryable();
+        var query = _db.Invoices.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(paymentStatus) && paymentStatus != "ALL")
             query = query.Where(i => i.PaymentStatus == paymentStatus);
@@ -56,9 +52,31 @@ public class InvoicesController : ControllerBase
         var list = await query
             .OrderByDescending(i => i.InvoiceDate)
             .ThenByDescending(i => i.InvoiceId)
+            .Select(i => new InvoiceListDto(
+                i.InvoiceId,
+                i.InvoiceNo,
+                i.InvoiceDate,
+                i.DueDate,
+                i.QuotationId,
+                i.Quotation != null ? i.Quotation.QuotNo : null,
+                i.CustomerId,
+                i.Customer.CustomerName,
+                i.Customer.Phone,
+                i.SubTotal,
+                i.DiscountAmount,
+                i.CgstAmount,
+                i.SgstAmount,
+                i.IgstAmount,
+                i.RoundOff,
+                i.TotalAmount,
+                i.PaidAmount,
+                i.BalanceAmount,
+                i.PaymentStatus,
+                i.Status,
+                i.Items.Count()))
             .ToListAsync();
 
-        return Ok(list.Select(i => i.ToListDto()).ToList());
+        return Ok(list);
     }
 
     [HttpGet("{id:int}")]
@@ -66,6 +84,8 @@ public class InvoicesController : ControllerBase
     public async Task<ActionResult<InvoiceDetailDto>> GetById(int id)
     {
         var inv = await _db.Invoices
+            .AsNoTracking()
+            .AsSplitQuery()
             .Include(i => i.Customer)
             .Include(i => i.Quotation)
             .Include(i => i.Items)

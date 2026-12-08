@@ -37,6 +37,7 @@ public class DocumentSequencesController : ControllerBase
     public async Task<ActionResult<List<DocumentSequenceDto>>> GetAll()
     {
         var list = await _db.DocumentSequences
+            .AsNoTracking()
             .OrderByDescending(s => s.FinYear)
             .ThenBy(s => s.DocType)
             .Select(s => new DocumentSequenceDto(s.SequenceId, s.DocType, s.Prefix, s.FinYear, s.LastNumber))

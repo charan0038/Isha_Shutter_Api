@@ -28,6 +28,7 @@ public class TermsTemplatesController : ControllerBase
     {
         var type = docType.Trim().ToUpperInvariant();
         var t = await _db.TermsTemplates
+            .AsNoTracking()
             .Where(x => x.DocType == type && x.IsActive)
             .OrderByDescending(x => x.IsDefault)
             .FirstOrDefaultAsync();
@@ -41,6 +42,7 @@ public class TermsTemplatesController : ControllerBase
     public async Task<ActionResult<List<TermsTemplateDto>>> GetAll()
     {
         var list = await _db.TermsTemplates
+            .AsNoTracking()
             .OrderBy(t => t.DocType)
             .ThenByDescending(t => t.IsDefault)
             .Select(t => new TermsTemplateDto(t.TermsId, t.Title, t.DocType, t.TermsText, t.IsDefault, t.IsActive))

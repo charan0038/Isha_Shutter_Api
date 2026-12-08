@@ -6,6 +6,7 @@ using IshaShutter.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace IshaShutter.Api.Controllers;
 
@@ -14,26 +15,37 @@ namespace IshaShutter.Api.Controllers;
 [Authorize]
 public class CompanyController : ControllerBase
 {
+    private const string CompanyCacheKey = "CompanyProfile_Default";
     private readonly AppDbContext _db;
     private readonly IAuditService _audit;
     private readonly IWebHostEnvironment _env;
+    private readonly IMemoryCache _cache;
 
-    public CompanyController(AppDbContext db, IAuditService audit, IWebHostEnvironment env)
+    public CompanyController(AppDbContext db, IAuditService audit, IWebHostEnvironment env, IMemoryCache cache)
     {
         _db = db;
         _audit = audit;
         _env = env;
+        _cache = cache;
     }
 
     [HttpGet]
     public async Task<ActionResult<CompanyProfileDto>> GetProfile()
     {
+        if (_cache.TryGetValue(CompanyCacheKey, out CompanyProfileDto? cached) && cached != null)
+        {
+            return Ok(cached);
+        }
+
         var company = await _db.CompanyProfiles
+            .AsNoTracking()
             .Include(c => c.BankAccounts)
             .FirstOrDefaultAsync();
 
         if (company == null) return NotFound();
-        return Ok(company.ToDto());
+        var dto = company.ToDto();
+        _cache.Set(CompanyCacheKey, dto, TimeSpan.FromMinutes(5));
+        return Ok(dto);
     }
 
     [HttpPut]
@@ -66,6 +78,7 @@ public class CompanyController : ControllerBase
         if (request.SignaturePath != null) company.SignaturePath = request.SignaturePath;
 
         await _db.SaveChangesAsync();
+        _cache.Remove(CompanyCacheKey);
         await _audit.LogAsync("UPDATE", "CompanyProfile", company.CompanyId.ToString(), $"Updated company profile '{company.CompanyName}'.");
 
         return Ok(company.ToDto());
@@ -102,6 +115,7 @@ public class CompanyController : ControllerBase
             if (kind == "logo") company.LogoPath = relativePath;
             else company.SignaturePath = relativePath;
             await _db.SaveChangesAsync();
+            _cache.Remove(CompanyCacheKey);
             await _audit.LogAsync("UPDATE", "CompanyProfile", company.CompanyId.ToString(), $"Uploaded {kind}: {relativePath}");
         }
 
@@ -135,6 +149,7 @@ public class CompanyController : ControllerBase
 
         _db.BankAccounts.Add(bank);
         await _db.SaveChangesAsync();
+        _cache.Remove(CompanyCacheKey);
         await _audit.LogAsync("CREATE", "BankAccount", bank.BankAccountId.ToString(), $"Added bank '{bank.BankName}'.");
 
         return Ok(bank.ToDto());
@@ -162,6 +177,7 @@ public class CompanyController : ControllerBase
         bank.IsActive = request.IsActive;
 
         await _db.SaveChangesAsync();
+        _cache.Remove(CompanyCacheKey);
         await _audit.LogAsync("UPDATE", "BankAccount", bank.BankAccountId.ToString(), $"Updated bank '{bank.BankName}'.");
 
         return Ok(bank.ToDto());
@@ -176,6 +192,7 @@ public class CompanyController : ControllerBase
 
         bank.IsDeleted = true;
         await _db.SaveChangesAsync();
+        _cache.Remove(CompanyCacheKey);
         await _audit.LogAsync("DELETE", "BankAccount", bank.BankAccountId.ToString(), $"Deleted bank '{bank.BankName}'.");
 
         return NoContent();

@@ -29,10 +29,7 @@ public class QuotationsController : ControllerBase
     [RequirePrivilege("QUOTATIONS", PrivilegeAction.View)]
     public async Task<ActionResult<List<QuotationListDto>>> GetAll([FromQuery] string? search, [FromQuery] string? status)
     {
-        var query = _db.Quotations
-            .Include(q => q.Customer)
-            .Include(q => q.Items)
-            .AsQueryable();
+        var query = _db.Quotations.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(status) && status != "ALL")
         {
@@ -51,9 +48,26 @@ public class QuotationsController : ControllerBase
         var list = await query
             .OrderByDescending(q => q.QuotDate)
             .ThenByDescending(q => q.QuotationId)
+            .Select(q => new QuotationListDto(
+                q.QuotationId,
+                q.QuotNo,
+                q.QuotDate,
+                q.ValidUntil,
+                q.CustomerId,
+                q.Customer.CustomerName,
+                q.Customer.Phone,
+                q.SubTotal,
+                q.DiscountAmount,
+                q.CgstAmount,
+                q.SgstAmount,
+                q.IgstAmount,
+                q.RoundOff,
+                q.TotalAmount,
+                q.Status,
+                q.Items.Count()))
             .ToListAsync();
 
-        return Ok(list.Select(q => q.ToListDto()).ToList());
+        return Ok(list);
     }
 
     [HttpGet("{id:int}")]
@@ -61,6 +75,8 @@ public class QuotationsController : ControllerBase
     public async Task<ActionResult<QuotationDetailDto>> GetById(int id)
     {
         var quot = await _db.Quotations
+            .AsNoTracking()
+            .AsSplitQuery()
             .Include(q => q.Customer)
             .Include(q => q.Items)
             .FirstOrDefaultAsync(q => q.QuotationId == id);

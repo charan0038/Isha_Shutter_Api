@@ -6,6 +6,7 @@ using IshaShutter.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace IshaShutter.Api.Controllers;
 
@@ -16,11 +17,13 @@ public class SecurityController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly IAuditService _audit;
+    private readonly IMemoryCache _cache;
 
-    public SecurityController(AppDbContext db, IAuditService audit)
+    public SecurityController(AppDbContext db, IAuditService audit, IMemoryCache cache)
     {
         _db = db;
         _audit = audit;
+        _cache = cache;
     }
 
     // ==================== ROLES ====================
@@ -188,6 +191,7 @@ public class SecurityController : ControllerBase
         }
 
         await _db.SaveChangesAsync();
+        _cache.Remove($"UserPrivs_{id}");
         await _audit.LogAsync("UPDATE", "Users", user.UserId.ToString(), $"Updated user '{user.UserName}'.");
 
         var saved = await _db.Users.Include(u => u.UserRoles).ThenInclude(ur => ur.Role).FirstAsync(u => u.UserId == id);
@@ -283,6 +287,12 @@ public class SecurityController : ControllerBase
         }
 
         await _db.SaveChangesAsync();
+        var affectedUserIds = await _db.UserRoles.AsNoTracking()
+            .Where(ur => ur.RoleId == roleId)
+            .Select(ur => ur.UserId)
+            .Distinct()
+            .ToListAsync();
+        foreach (var uid in affectedUserIds) _cache.Remove($"UserPrivs_{uid}");
         await _audit.LogAsync("UPDATE", "RolePrivileges", roleId.ToString(), $"Updated privileges for role '{role.RoleName}'.");
         return Ok(new { message = "Privileges saved." });
     }

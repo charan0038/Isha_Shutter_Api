@@ -27,6 +27,7 @@ public class UnitsController : ControllerBase
     public async Task<ActionResult<List<UnitDto>>> GetAll()
     {
         var list = await _db.Units
+            .AsNoTracking()
             .OrderBy(u => u.UnitName)
             .Select(u => new UnitDto(u.UnitId, u.UnitName))
             .ToListAsync();
