@@ -27,8 +27,8 @@ public static class DbInitializer
         {
             var company = new CompanyProfile
             {
-                CompanyName = "Isha Shutter",
-                Tagline = "Manufacturers & Suppliers of Rolling Shutters, Grills & Fabrication Works",
+                CompanyName = "Isha Shutters",
+                Tagline = "ALL TYPE OF ROLLING SHUTTERS & FABRICATOR",
                 Gstin = "33AABCI1234F1Z5",
                 AddressLine1 = "No. 42, Industrial Estate, Sidco Main Road",
                 AddressLine2 = "Ambattur",
