@@ -223,6 +223,7 @@ public class SecurityController : ControllerBase
     public async Task<ActionResult<List<MenuDto>>> GetMenus()
     {
         var list = await _db.Menus
+            .Where(m => m.MenuCode != "AUDIT")
             .OrderBy(m => m.SortOrder)
             .Select(m => new MenuDto(m.MenuId, m.MenuCode, m.MenuName, m.ParentId, m.RoutePath, m.IconName, m.SortOrder, m.IsActive))
             .ToListAsync();
@@ -233,7 +234,7 @@ public class SecurityController : ControllerBase
     [RequirePrivilege("SECURITY", PrivilegeAction.View)]
     public async Task<ActionResult<List<RolePrivilegeItemDto>>> GetRolePrivileges(int roleId)
     {
-        var menus = await _db.Menus.Where(m => m.IsActive).OrderBy(m => m.SortOrder).ToListAsync();
+        var menus = await _db.Menus.Where(m => m.IsActive && m.MenuCode != "AUDIT").OrderBy(m => m.SortOrder).ToListAsync();
         var privs = await _db.RolePrivileges.Where(rp => rp.RoleId == roleId).ToListAsync();
 
         var result = menus.Select(m =>

@@ -19,17 +19,9 @@ public class AuditService : IAuditService
         _currentUser = currentUser;
     }
 
-    public async Task LogAsync(string action, string? tableName, string? recordId, string? details, int? userIdOverride = null)
+    public Task LogAsync(string action, string? tableName, string? recordId, string? details, int? userIdOverride = null)
     {
-        _db.AuditLogs.Add(new AuditLog
-        {
-            UserId = userIdOverride ?? _currentUser.UserId,
-            Action = action,
-            TableName = tableName,
-            RecordId = recordId,
-            Details = details,
-            CreatedAt = DateTime.UtcNow
-        });
-        await _db.SaveChangesAsync();
+        // Audit logging is disabled; keep no-op so no rows are saved to AuditLogs.
+        return Task.CompletedTask;
     }
 }

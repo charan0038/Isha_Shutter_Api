@@ -225,7 +225,7 @@ public class AuthController : ControllerBase
     {
         var isExpired = await _license.IsExpiredAsync();
         var allMenus = await _db.Menus
-            .Where(m => m.IsActive)
+            .Where(m => m.IsActive && m.MenuCode != "AUDIT")
             .OrderBy(m => m.SortOrder)
             .ToListAsync();
 
