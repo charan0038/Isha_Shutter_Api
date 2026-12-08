@@ -1,8 +1,10 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using IshaShutter.Api.Data;
 using IshaShutter.Api.DTOs;
+using IshaShutter.Api.Models;
 using IshaShutter.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -19,19 +21,42 @@ public class AuthController : ControllerBase
     private readonly IConfiguration _config;
     private readonly ICurrentUserService _currentUser;
     private readonly IAuditService _audit;
+    private readonly ILoginThrottleService _throttle;
+    private readonly ILicenseService _license;
 
-    public AuthController(AppDbContext db, IConfiguration config, ICurrentUserService currentUser, IAuditService audit)
+    public AuthController(
+        AppDbContext db,
+        IConfiguration config,
+        ICurrentUserService currentUser,
+        IAuditService audit,
+        ILoginThrottleService throttle,
+        ILicenseService license)
     {
         _db = db;
         _config = config;
         _currentUser = currentUser;
         _audit = audit;
+        _throttle = throttle;
+        _license = license;
     }
 
     [HttpPost("login")]
     [AllowAnonymous]
     public async Task<ActionResult<LoginResponse>> Login([FromBody] LoginRequest request)
     {
+        var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var normalizedUser = request.UserName.Trim().ToLowerInvariant();
+        var throttleKey = $"{ip}:{normalizedUser}";
+
+        if (_throttle.IsLockedOut(throttleKey, out var waitSeconds))
+        {
+            return StatusCode(StatusCodes.Status423Locked, new
+            {
+                message = $"Incorrect password entered too many times. Please try again in {waitSeconds} seconds.",
+                retryAfterSeconds = waitSeconds
+            });
+        }
+
         var user = await _db.Users
             .Include(u => u.UserRoles)
             .ThenInclude(ur => ur.Role)
@@ -39,36 +64,86 @@ public class AuthController : ControllerBase
 
         if (user == null || !user.IsActive || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
         {
+            if (_throttle.RecordFailure(throttleKey, out var lockSeconds))
+            {
+                return StatusCode(StatusCodes.Status423Locked, new
+                {
+                    message = $"Incorrect password entered too many times. Please try again in {lockSeconds} seconds.",
+                    retryAfterSeconds = lockSeconds
+                });
+            }
+
             return Unauthorized(new { message = "Invalid username or password." });
         }
 
-        user.LastLoginAt = DateTime.Now;
+        _throttle.Reset(throttleKey);
+
+        user.LastLoginAt = DateTime.UtcNow;
+        var rawRefreshToken = GenerateRefreshToken();
+        var refreshDays = _config.GetValue<int>("Jwt:RefreshTokenDays", 30);
+        var refreshExpiresAt = DateTime.UtcNow.AddDays(refreshDays);
+
+        _db.UserRefreshTokens.Add(new UserRefreshToken
+        {
+            UserId = user.UserId,
+            TokenHash = HashToken(rawRefreshToken),
+            ExpiresAt = refreshExpiresAt,
+            CreatedAt = DateTime.UtcNow
+        });
         await _db.SaveChangesAsync();
-
-        var roles = user.UserRoles
-            .Where(ur => ur.Role.IsActive)
-            .Select(ur => ur.Role)
-            .ToList();
-
-        var isAdmin = roles.Any(r => r.RoleName.Equals("Admin", StringComparison.OrdinalIgnoreCase));
-        var menus = await BuildUserMenusAsync(roles.Select(r => r.RoleId).ToList(), isAdmin);
-
-        var expiryMinutes = _config.GetValue<int>("Jwt:ExpiryMinutes", 720);
-        var expiresAt = DateTime.UtcNow.AddMinutes(expiryMinutes);
-        var token = GenerateJwtToken(user.UserId, user.UserName, user.FullName, roles.Select(r => r.RoleName).ToList(), roles.Select(r => r.RoleId).ToList(), expiresAt);
 
         await _audit.LogAsync("LOGIN", "Users", user.UserId.ToString(), $"User '{user.UserName}' logged in.", user.UserId);
 
-        var dto = new AuthUserDto(
-            user.UserId,
-            user.FullName,
-            user.UserName,
-            user.Email,
-            user.Mobile,
-            roles.Select(r => r.RoleName).ToList(),
-            menus);
+        return Ok(await BuildLoginResponseAsync(user, rawRefreshToken, refreshExpiresAt));
+    }
 
-        return Ok(new LoginResponse(token, expiresAt, dto));
+    [HttpPost("refresh")]
+    [AllowAnonymous]
+    public async Task<ActionResult<LoginResponse>> Refresh([FromBody] RefreshTokenRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.RefreshToken))
+            return Unauthorized(new { message = "Refresh token is required." });
+
+        var rawToken = request.RefreshToken.Trim();
+        var tokenHash = HashToken(rawToken);
+        var stored = await _db.UserRefreshTokens
+            .Include(t => t.User)
+            .ThenInclude(u => u.UserRoles)
+            .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(t => t.TokenHash == tokenHash);
+
+        if (stored == null ||
+            stored.RevokedAt != null ||
+            stored.ExpiresAt <= DateTime.UtcNow ||
+            stored.User == null ||
+            !stored.User.IsActive ||
+            stored.User.IsDeleted)
+        {
+            return Unauthorized(new { message = "Session expired. Please sign in again." });
+        }
+
+        var refreshDays = _config.GetValue<int>("Jwt:RefreshTokenDays", 30);
+        stored.ExpiresAt = DateTime.UtcNow.AddDays(refreshDays);
+        await _db.SaveChangesAsync();
+
+        return Ok(await BuildLoginResponseAsync(stored.User, rawToken, stored.ExpiresAt));
+    }
+
+    [HttpPost("logout")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Logout([FromBody] LogoutRequest? request)
+    {
+        if (!string.IsNullOrWhiteSpace(request?.RefreshToken))
+        {
+            var tokenHash = HashToken(request.RefreshToken.Trim());
+            var stored = await _db.UserRefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == tokenHash && t.RevokedAt == null);
+            if (stored != null)
+            {
+                stored.RevokedAt = DateTime.UtcNow;
+                await _db.SaveChangesAsync();
+            }
+        }
+        return Ok(new { message = "Logged out." });
     }
 
     [HttpGet("me")]
@@ -112,6 +187,7 @@ public class AuthController : ControllerBase
         }
 
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+        await RevokeUserRefreshTokensAsync(user.UserId);
         await _db.SaveChangesAsync();
         await _audit.LogAsync("UPDATE", "Users", user.UserId.ToString(), "User changed password.");
 
@@ -138,6 +214,7 @@ public class AuthController : ControllerBase
             return BadRequest(new { message = "Username or registered mobile/email did not match." });
 
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+        await RevokeUserRefreshTokensAsync(user.UserId);
         await _db.SaveChangesAsync();
         await _audit.LogAsync("UPDATE", "Users", user.UserId.ToString(), $"Password reset via Forgot Password for '{user.UserName}'.", user.UserId);
 
@@ -146,6 +223,7 @@ public class AuthController : ControllerBase
 
     private async Task<List<UserMenuPrivilegeDto>> BuildUserMenusAsync(List<int> roleIds, bool isAdmin)
     {
+        var isExpired = await _license.IsExpiredAsync();
         var allMenus = await _db.Menus
             .Where(m => m.IsActive)
             .OrderBy(m => m.SortOrder)
@@ -155,7 +233,7 @@ public class AuthController : ControllerBase
         {
             return allMenus.Select(m => new UserMenuPrivilegeDto(
                 m.MenuId, m.MenuCode, m.MenuName, m.ParentId, m.RoutePath, m.IconName, m.SortOrder,
-                true, true, true, true, true)).ToList();
+                true, !isExpired, !isExpired, !isExpired, !isExpired)).ToList();
         }
 
         var privs = await _db.RolePrivileges
@@ -178,10 +256,10 @@ public class AuthController : ControllerBase
                 menu.IconName,
                 menu.SortOrder,
                 canView,
-                mp.Any(p => p.CanAdd),
-                mp.Any(p => p.CanEdit),
-                mp.Any(p => p.CanDelete),
-                mp.Any(p => p.CanPrint)));
+                !isExpired && mp.Any(p => p.CanAdd),
+                !isExpired && mp.Any(p => p.CanEdit),
+                !isExpired && mp.Any(p => p.CanDelete),
+                !isExpired && mp.Any(p => p.CanPrint)));
         }
 
         return result;
@@ -217,5 +295,62 @@ public class AuthController : ControllerBase
             signingCredentials: creds);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    private async Task<LoginResponse> BuildLoginResponseAsync(User user, string refreshToken, DateTime refreshExpiresAt)
+    {
+        var roles = user.UserRoles
+            .Where(ur => ur.Role.IsActive)
+            .Select(ur => ur.Role)
+            .ToList();
+
+        var isAdmin = roles.Any(r => r.RoleName.Equals("Admin", StringComparison.OrdinalIgnoreCase));
+        var menus = await BuildUserMenusAsync(roles.Select(r => r.RoleId).ToList(), isAdmin);
+
+        var expiryMinutes = _config.GetValue<int>("Jwt:ExpiryMinutes", 720);
+        var expiresAt = DateTime.UtcNow.AddMinutes(expiryMinutes);
+        var token = GenerateJwtToken(
+            user.UserId,
+            user.UserName,
+            user.FullName,
+            roles.Select(r => r.RoleName).ToList(),
+            roles.Select(r => r.RoleId).ToList(),
+            expiresAt);
+
+        var dto = new AuthUserDto(
+            user.UserId,
+            user.FullName,
+            user.UserName,
+            user.Email,
+            user.Mobile,
+            roles.Select(r => r.RoleName).ToList(),
+            menus);
+
+        return new LoginResponse(token, expiresAt, refreshToken, refreshExpiresAt, dto);
+    }
+
+    private async Task RevokeUserRefreshTokensAsync(int userId)
+    {
+        var activeTokens = await _db.UserRefreshTokens
+            .Where(t => t.UserId == userId && t.RevokedAt == null)
+            .ToListAsync();
+        foreach (var t in activeTokens)
+        {
+            t.RevokedAt = DateTime.UtcNow;
+        }
+    }
+
+    private static string GenerateRefreshToken()
+    {
+        return Convert.ToBase64String(RandomNumberGenerator.GetBytes(64))
+            .Replace('+', '-')
+            .Replace('/', '_')
+            .TrimEnd('=');
+    }
+
+    private static string HashToken(string token)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+        return Convert.ToHexString(bytes);
     }
 }

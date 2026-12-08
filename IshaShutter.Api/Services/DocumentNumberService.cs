@@ -30,13 +30,18 @@ public class DocumentNumberService : IDocumentNumberService
 
     public async Task<string> PeekNextNumberAsync(string docType, DateOnly? date = null)
     {
+        var normalizedType = docType.ToUpperInvariant();
         var finYear = GetCurrentFinYear(date);
         var seq = await _db.DocumentSequences
             .AsNoTracking()
-            .FirstOrDefaultAsync(s => s.DocType == docType && s.FinYear == finYear);
+            .FirstOrDefaultAsync(s => s.DocType == normalizedType && s.FinYear == finYear);
 
-        var prefix = seq?.Prefix ?? (docType.ToUpperInvariant() == "QUOTATION" ? "EST-" : "INV-");
+        var prefix = seq?.Prefix ?? (normalizedType == "QUOTATION" ? "EST-" : "INV-");
         var next = (seq?.LastNumber ?? 0) + 1;
+        while (await NumberExistsAsync(normalizedType, $"{prefix}{next}"))
+        {
+            next += 1;
+        }
         return $"{prefix}{next}";
     }
 
@@ -59,8 +64,19 @@ public class DocumentNumberService : IDocumentNumberService
             _db.DocumentSequences.Add(seq);
         }
 
-        seq.LastNumber += 1;
+        var next = seq.LastNumber + 1;
+        while (await NumberExistsAsync(normalizedType, $"{seq.Prefix}{next}"))
+        {
+            next += 1;
+        }
+
+        seq.LastNumber = next;
         await _db.SaveChangesAsync();
         return $"{seq.Prefix}{seq.LastNumber}";
     }
+
+    private Task<bool> NumberExistsAsync(string normalizedType, string candidate) =>
+        normalizedType == "QUOTATION"
+            ? _db.Quotations.AnyAsync(q => q.QuotNo == candidate)
+            : _db.Invoices.AnyAsync(i => i.InvoiceNo == candidate);
 }

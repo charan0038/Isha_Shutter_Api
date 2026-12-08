@@ -46,6 +46,7 @@ public class User : BaseEntity
     public DateTime? LastLoginAt { get; set; }
 
     public ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();
+    public ICollection<UserRefreshToken> RefreshTokens { get; set; } = new List<UserRefreshToken>();
 }
 
 [Table("UserRoles")]
@@ -126,5 +127,34 @@ public class AuditLog
     public string? RecordId { get; set; }
 
     public string? Details { get; set; }
-    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("UserRefreshTokens")]
+public class UserRefreshToken
+{
+    [Key]
+    public int RefreshTokenId { get; set; }
+
+    public int UserId { get; set; }
+    public User User { get; set; } = null!;
+
+    [Required, MaxLength(128)]
+    public string TokenHash { get; set; } = string.Empty;
+
+    public DateTime ExpiresAt { get; set; }
+    public DateTime? RevokedAt { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("AppLicenses")]
+public class AppLicense
+{
+    [Key]
+    public int LicenseId { get; set; }
+
+    public DateOnly StartDate { get; set; }
+    public DateOnly EndDate { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

@@ -1,10 +1,13 @@
 using System.Text;
 using IshaShutter.Api.Data;
+using IshaShutter.Api.Security;
 using IshaShutter.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,9 +15,49 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddScoped<IDocumentNumberService, DocumentNumberService>();
+builder.Services.AddScoped<ILicenseService, LicenseService>();
+builder.Services.AddSingleton<ILoginThrottleService, LoginThrottleService>();
 
+var rawConnStr = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
+var pgConnStr = BuildPostgresConnectionString(rawConnStr);
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseNpgsql(pgConnStr));
+
+static string BuildPostgresConnectionString(string raw)
+{
+    if (!raw.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) &&
+        !raw.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
+    {
+        return raw;
+    }
+
+    var uri = new Uri(raw);
+    var userInfo = uri.UserInfo.Split(':', 2);
+    var connBuilder = new NpgsqlConnectionStringBuilder
+    {
+        Host = uri.Host,
+        Port = uri.IsDefaultPort ? 5432 : uri.Port,
+        Database = uri.AbsolutePath.TrimStart('/'),
+        Username = Uri.UnescapeDataString(userInfo[0]),
+        Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : string.Empty,
+        SslMode = SslMode.Require
+    };
+
+    var query = QueryHelpers.ParseQuery(uri.Query);
+    if (query.TryGetValue("sslmode", out var sslMode) &&
+        Enum.TryParse<SslMode>(sslMode.ToString(), true, out var parsedSsl))
+    {
+        connBuilder.SslMode = parsedSsl;
+    }
+    if (query.TryGetValue("channel_binding", out var cb) &&
+        Enum.TryParse<ChannelBinding>(cb.ToString(), true, out var parsedCb))
+    {
+        connBuilder.ChannelBinding = parsedCb;
+    }
+
+    return connBuilder.ConnectionString;
+}
 
 var jwtKey = builder.Configuration["Jwt:Key"] ?? throw new InvalidOperationException("Jwt:Key is not configured.");
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -42,7 +85,8 @@ builder.Services.AddCors(options =>
         policy.WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
-            .AllowCredentials();
+            .AllowCredentials()
+            .WithExposedHeaders("X-License-Status", "X-License-Expired");
     });
 });
 
@@ -73,9 +117,10 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// Initialize SQL Server database and seed defaults
-using (var scope = app.Services.CreateScope())
+// Initialize PostgreSQL database and apply migrations + seed defaults
+if (!EF.IsDesignTime)
 {
+    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await DbInitializer.InitializeAsync(db);
 }
@@ -91,6 +136,7 @@ app.UseStaticFiles();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<LicenseMiddleware>();
 
 app.MapControllers();
 

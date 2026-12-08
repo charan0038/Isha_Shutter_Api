@@ -7,7 +7,20 @@ public static class DbInitializer
 {
     public static async Task InitializeAsync(AppDbContext db)
     {
-        await db.Database.EnsureCreatedAsync();
+        await db.Database.MigrateAsync();
+
+        if (!await db.AppLicenses.AnyAsync())
+        {
+            var startDate = DateOnly.FromDateTime(DateTime.Today);
+            db.AppLicenses.Add(new AppLicense
+            {
+                StartDate = startDate,
+                EndDate = startDate.AddYears(1),
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
 
         // 1. CompanyProfile & BankAccount
         if (!await db.CompanyProfiles.IgnoreQueryFilters().AnyAsync())

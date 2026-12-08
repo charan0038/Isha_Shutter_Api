@@ -4,6 +4,10 @@ namespace IshaShutter.Api.DTOs;
 
 public record LoginRequest([Required] string UserName, [Required] string Password);
 
+public record RefreshTokenRequest([Required] string RefreshToken);
+
+public record LogoutRequest(string? RefreshToken);
+
 public record ChangePasswordRequest([Required] string CurrentPassword, [Required, MinLength(6)] string NewPassword);
 
 public record ForgotPasswordRequest(
@@ -34,4 +38,9 @@ public record AuthUserDto(
     List<string> Roles,
     List<UserMenuPrivilegeDto> Menus);
 
-public record LoginResponse(string Token, DateTime ExpiresAt, AuthUserDto User);
+public record LoginResponse(
+    string Token,
+    DateTime ExpiresAt,
+    string RefreshToken,
+    DateTime RefreshTokenExpiresAt,
+    AuthUserDto User);

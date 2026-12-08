@@ -20,6 +20,8 @@ public class AppDbContext : DbContext
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserRole> UserRoles => Set<UserRole>();
+    public DbSet<UserRefreshToken> UserRefreshTokens => Set<UserRefreshToken>();
+    public DbSet<AppLicense> AppLicenses => Set<AppLicense>();
     public DbSet<Menu> Menus => Set<Menu>();
     public DbSet<RolePrivilege> RolePrivileges => Set<RolePrivilege>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
@@ -45,7 +47,7 @@ public class AppDbContext : DbContext
             {
                 modelBuilder.Entity(entityType.ClrType)
                     .Property(nameof(BaseEntity.CreatedAt))
-                    .HasDefaultValueSql("SYSDATETIME()");
+                    .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                 modelBuilder.Entity(entityType.ClrType)
                     .Property(nameof(BaseEntity.IsDeleted))
@@ -82,7 +84,7 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.RoleName)
                 .IsUnique()
                 .HasDatabaseName("UX_Roles_RoleName")
-                .HasFilter("IsDeleted = 0");
+                .HasFilter("\"IsDeleted\" = false");
         });
 
         modelBuilder.Entity<User>(e =>
@@ -93,7 +95,7 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.UserName)
                 .IsUnique()
                 .HasDatabaseName("UX_Users_UserName")
-                .HasFilter("IsDeleted = 0");
+                .HasFilter("\"IsDeleted\" = false");
         });
 
         modelBuilder.Entity<UserRole>(e =>
@@ -109,7 +111,20 @@ public class AppDbContext : DbContext
             e.HasIndex(x => new { x.UserId, x.RoleId })
                 .IsUnique()
                 .HasDatabaseName("UX_UserRoles_UserRole")
-                .HasFilter("IsDeleted = 0");
+                .HasFilter("\"IsDeleted\" = false");
+        });
+
+        modelBuilder.Entity<UserRefreshToken>(e =>
+        {
+            e.Property(x => x.TokenHash).IsUnicode(false);
+            e.HasOne(x => x.User)
+                .WithMany(u => u.RefreshTokens)
+                .HasForeignKey(x => x.UserId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.TokenHash)
+                .IsUnique()
+                .HasDatabaseName("UX_UserRefreshTokens_TokenHash");
         });
 
         modelBuilder.Entity<Menu>(e =>
@@ -124,7 +139,7 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.MenuCode)
                 .IsUnique()
                 .HasDatabaseName("UX_Menus_MenuCode")
-                .HasFilter("IsDeleted = 0");
+                .HasFilter("\"IsDeleted\" = false");
         });
 
         modelBuilder.Entity<RolePrivilege>(e =>
@@ -140,7 +155,7 @@ public class AppDbContext : DbContext
             e.HasIndex(x => new { x.RoleId, x.MenuId })
                 .IsUnique()
                 .HasDatabaseName("UX_RolePriv_RoleMenu")
-                .HasFilter("IsDeleted = 0");
+                .HasFilter("\"IsDeleted\" = false");
         });
 
         modelBuilder.Entity<AuditLog>(e =>
@@ -148,7 +163,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.Action).IsUnicode(false);
             e.Property(x => x.TableName).IsUnicode(false);
             e.Property(x => x.RecordId).IsUnicode(false);
-            e.Property(x => x.CreatedAt).HasDefaultValueSql("SYSDATETIME()");
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         });
 
         modelBuilder.Entity<Customer>(e =>
@@ -162,7 +177,7 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.CustomerCode)
                 .IsUnique()
                 .HasDatabaseName("UX_Customers_Code")
-                .HasFilter("IsDeleted = 0");
+                .HasFilter("\"IsDeleted\" = false");
         });
 
         modelBuilder.Entity<Unit>(e =>
@@ -170,7 +185,7 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.UnitName)
                 .IsUnique()
                 .HasDatabaseName("UX_Units_Name")
-                .HasFilter("IsDeleted = 0");
+                .HasFilter("\"IsDeleted\" = false");
         });
 
         modelBuilder.Entity<Item>(e =>
@@ -184,7 +199,7 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.ItemCode)
                 .IsUnique()
                 .HasDatabaseName("UX_Items_Code")
-                .HasFilter("IsDeleted = 0");
+                .HasFilter("\"IsDeleted\" = false");
         });
 
         modelBuilder.Entity<TermsTemplate>(e =>
@@ -200,7 +215,7 @@ public class AppDbContext : DbContext
             e.HasIndex(x => new { x.DocType, x.FinYear })
                 .IsUnique()
                 .HasDatabaseName("UX_DocSeq_TypeYear")
-                .HasFilter("IsDeleted = 0");
+                .HasFilter("\"IsDeleted\" = false");
         });
 
         modelBuilder.Entity<Quotation>(e =>
@@ -214,7 +229,7 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.QuotNo)
                 .IsUnique()
                 .HasDatabaseName("UX_Quotations_No")
-                .HasFilter("IsDeleted = 0");
+                .HasFilter("\"IsDeleted\" = false");
         });
 
         modelBuilder.Entity<QuotationItem>(e =>
@@ -235,7 +250,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.PaymentStatus).IsUnicode(false);
             e.Property(x => x.Status).IsUnicode(false);
             e.Property(x => x.BalanceAmount)
-                .HasComputedColumnSql("(TotalAmount - PaidAmount)", stored: true);
+                .HasComputedColumnSql("\"TotalAmount\" - \"PaidAmount\"", stored: true);
             e.HasOne(x => x.Quotation)
                 .WithMany()
                 .HasForeignKey(x => x.QuotationId)
@@ -247,7 +262,7 @@ public class AppDbContext : DbContext
             e.HasIndex(x => x.InvoiceNo)
                 .IsUnique()
                 .HasDatabaseName("UX_Invoices_No")
-                .HasFilter("IsDeleted = 0");
+                .HasFilter("\"IsDeleted\" = false");
         });
 
         modelBuilder.Entity<InvoiceItem>(e =>
@@ -277,7 +292,7 @@ public class AppDbContext : DbContext
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         var userId = _currentUserService?.UserId;
-        var now = DateTime.Now;
+        var now = DateTime.UtcNow;
 
         foreach (var entry in ChangeTracker.Entries<BaseEntity>())
         {

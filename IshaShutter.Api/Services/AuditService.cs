@@ -28,7 +28,7 @@ public class AuditService : IAuditService
             TableName = tableName,
             RecordId = recordId,
             Details = details,
-            CreatedAt = DateTime.Now
+            CreatedAt = DateTime.UtcNow
         });
         await _db.SaveChangesAsync();
     }

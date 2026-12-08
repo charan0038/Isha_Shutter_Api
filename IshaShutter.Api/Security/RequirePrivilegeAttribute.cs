@@ -31,13 +31,20 @@ public class PrivilegeFilter : IAsyncAuthorizationFilter
     private readonly PrivilegeAction _action;
     private readonly AppDbContext _db;
     private readonly ICurrentUserService _currentUser;
+    private readonly ILicenseService _license;
 
-    public PrivilegeFilter(string menuCode, PrivilegeAction action, AppDbContext db, ICurrentUserService currentUser)
+    public PrivilegeFilter(
+        string menuCode,
+        PrivilegeAction action,
+        AppDbContext db,
+        ICurrentUserService currentUser,
+        ILicenseService license)
     {
         _menuCode = menuCode;
         _action = action;
         _db = db;
         _currentUser = currentUser;
+        _license = license;
     }
 
     public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
@@ -45,6 +52,20 @@ public class PrivilegeFilter : IAsyncAuthorizationFilter
         if (context.HttpContext.User?.Identity?.IsAuthenticated != true || _currentUser.UserId == null)
         {
             context.Result = new UnauthorizedResult();
+            return;
+        }
+
+        if (_action != PrivilegeAction.View && await _license.IsExpiredAsync())
+        {
+            context.Result = new ObjectResult(new
+            {
+                expired = true,
+                licenseStatus = "EXPIRED",
+                message = "Application license expired. Only view access is allowed; print, edit, add, and delete are disabled."
+            })
+            {
+                StatusCode = StatusCodes.Status403Forbidden
+            };
             return;
         }
 
