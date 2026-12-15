@@ -6,6 +6,7 @@ using IshaShutter.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace IshaShutter.Api.Controllers;
 
@@ -14,27 +15,35 @@ namespace IshaShutter.Api.Controllers;
 [Authorize]
 public class CustomersController : ControllerBase
 {
+    private const string LookupCacheKey = "Customers_Lookup";
     private readonly AppDbContext _db;
     private readonly IAuditService _audit;
+    private readonly IMemoryCache _cache;
 
-    public CustomersController(AppDbContext db, IAuditService audit)
+    public CustomersController(AppDbContext db, IAuditService audit, IMemoryCache cache)
     {
         _db = db;
         _audit = audit;
+        _cache = cache;
     }
 
     [HttpGet("lookup")]
     public async Task<ActionResult<List<CustomerDto>>> Lookup()
     {
+        if (_cache.TryGetValue(LookupCacheKey, out List<CustomerDto>? cached) && cached != null)
+            return Ok(cached);
+
         var list = await _db.Customers
             .AsNoTracking()
             .Where(c => c.IsActive)
             .OrderBy(c => c.CustomerName)
             .Select(c => new CustomerDto(
-                c.CustomerId, c.CustomerCode, c.CustomerName, c.Phone, c.AltPhone,
-                c.Email, c.Gstin, c.AddressLine1, c.AddressLine2, c.City,
-                c.State, c.StateCode, c.Pincode, c.IsActive))
+                c.CustomerId, c.CustomerCode, c.CustomerName, c.Phone, null,
+                null, null, null, null, null,
+                null, c.StateCode, null, c.IsActive))
             .ToListAsync();
+
+        _cache.Set(LookupCacheKey, list, TimeSpan.FromMinutes(10));
         return Ok(list);
     }
 
@@ -105,6 +114,7 @@ public class CustomersController : ControllerBase
 
         _db.Customers.Add(customer);
         await _db.SaveChangesAsync();
+        _cache.Remove(LookupCacheKey);
         await _audit.LogAsync("CREATE", "Customers", customer.CustomerId.ToString(), $"Created customer '{customer.CustomerName}' ({customer.CustomerCode}).");
 
         return CreatedAtAction(nameof(GetById), new { id = customer.CustomerId }, customer.ToDto());
@@ -140,6 +150,7 @@ public class CustomersController : ControllerBase
         customer.IsActive = request.IsActive;
 
         await _db.SaveChangesAsync();
+        _cache.Remove(LookupCacheKey);
         await _audit.LogAsync("UPDATE", "Customers", customer.CustomerId.ToString(), $"Updated customer '{customer.CustomerName}'.");
 
         return Ok(customer.ToDto());
@@ -182,6 +193,7 @@ public class CustomersController : ControllerBase
 
         customer.IsDeleted = true;
         await _db.SaveChangesAsync();
+        _cache.Remove(LookupCacheKey);
         await _audit.LogAsync("DELETE", "Customers", customer.CustomerId.ToString(), $"Deleted customer '{customer.CustomerName}'.");
 
         return NoContent();

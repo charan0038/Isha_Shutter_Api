@@ -6,6 +6,7 @@ using IshaShutter.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace IshaShutter.Api.Controllers;
 
@@ -14,18 +15,24 @@ namespace IshaShutter.Api.Controllers;
 [Authorize]
 public class ItemsController : ControllerBase
 {
+    private const string LookupCacheKey = "Items_Lookup";
     private readonly AppDbContext _db;
     private readonly IAuditService _audit;
+    private readonly IMemoryCache _cache;
 
-    public ItemsController(AppDbContext db, IAuditService audit)
+    public ItemsController(AppDbContext db, IAuditService audit, IMemoryCache cache)
     {
         _db = db;
         _audit = audit;
+        _cache = cache;
     }
 
     [HttpGet("lookup")]
     public async Task<ActionResult<List<ItemDto>>> Lookup()
     {
+        if (_cache.TryGetValue(LookupCacheKey, out List<ItemDto>? cached) && cached != null)
+            return Ok(cached);
+
         var list = await _db.Items
             .AsNoTracking()
             .Where(i => i.IsActive)
@@ -34,6 +41,8 @@ public class ItemsController : ControllerBase
                 i.ItemId, i.ItemCode, i.ItemName, i.Description, i.HsnCode,
                 i.UnitId, i.Unit.UnitName, i.DefaultRate, i.GstPercent, i.IsAreaBased, i.IsActive))
             .ToListAsync();
+
+        _cache.Set(LookupCacheKey, list, TimeSpan.FromMinutes(10));
         return Ok(list);
     }
 
@@ -87,6 +96,7 @@ public class ItemsController : ControllerBase
 
         _db.Items.Add(item);
         await _db.SaveChangesAsync();
+        _cache.Remove(LookupCacheKey);
         await _audit.LogAsync("CREATE", "Items", item.ItemId.ToString(), $"Created item '{item.ItemName}' ({item.ItemCode}).");
 
         return Ok(new ItemDto(
@@ -119,6 +129,7 @@ public class ItemsController : ControllerBase
         item.IsActive = request.IsActive;
 
         await _db.SaveChangesAsync();
+        _cache.Remove(LookupCacheKey);
         await _audit.LogAsync("UPDATE", "Items", item.ItemId.ToString(), $"Updated item '{item.ItemName}'.");
 
         return Ok(new ItemDto(
@@ -135,6 +146,7 @@ public class ItemsController : ControllerBase
 
         item.IsDeleted = true;
         await _db.SaveChangesAsync();
+        _cache.Remove(LookupCacheKey);
         await _audit.LogAsync("DELETE", "Items", item.ItemId.ToString(), $"Deleted item '{item.ItemName}'.");
 
         return NoContent();
