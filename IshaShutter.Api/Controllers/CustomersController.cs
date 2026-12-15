@@ -79,14 +79,18 @@ public class CustomersController : ControllerBase
     public async Task<ActionResult<CustomerDto>> Create([FromBody] SaveCustomerRequest request)
     {
         var code = request.CustomerCode.Trim().ToUpperInvariant();
-        if (await _db.Customers.AnyAsync(c => c.CustomerCode == code))
-            return BadRequest(new { message = $"Customer code '{code}' already exists." });
+        var name = request.CustomerName.Trim();
+        var phone = request.Phone.Trim();
+
+        var duplicateError = await ValidateDuplicateCustomerAsync(code, name, phone);
+        if (duplicateError != null)
+            return BadRequest(new { message = duplicateError });
 
         var customer = new Customer
         {
             CustomerCode = code,
-            CustomerName = request.CustomerName.Trim(),
-            Phone = request.Phone.Trim(),
+            CustomerName = name,
+            Phone = phone,
             AltPhone = request.AltPhone?.Trim(),
             Email = request.Email?.Trim(),
             Gstin = request.Gstin?.Trim().ToUpperInvariant(),
@@ -114,12 +118,16 @@ public class CustomersController : ControllerBase
         if (customer == null) return NotFound();
 
         var code = request.CustomerCode.Trim().ToUpperInvariant();
-        if (await _db.Customers.AnyAsync(c => c.CustomerCode == code && c.CustomerId != id))
-            return BadRequest(new { message = $"Customer code '{code}' already exists." });
+        var name = request.CustomerName.Trim();
+        var phone = request.Phone.Trim();
+
+        var duplicateError = await ValidateDuplicateCustomerAsync(code, name, phone, id);
+        if (duplicateError != null)
+            return BadRequest(new { message = duplicateError });
 
         customer.CustomerCode = code;
-        customer.CustomerName = request.CustomerName.Trim();
-        customer.Phone = request.Phone.Trim();
+        customer.CustomerName = name;
+        customer.Phone = phone;
         customer.AltPhone = request.AltPhone?.Trim();
         customer.Email = request.Email?.Trim();
         customer.Gstin = request.Gstin?.Trim().ToUpperInvariant();
@@ -135,6 +143,29 @@ public class CustomersController : ControllerBase
         await _audit.LogAsync("UPDATE", "Customers", customer.CustomerId.ToString(), $"Updated customer '{customer.CustomerName}'.");
 
         return Ok(customer.ToDto());
+    }
+
+    /// <summary>Checks uniqueness of customer code and (name + phone) across non-deleted customers.</summary>
+    private async Task<string?> ValidateDuplicateCustomerAsync(
+        string code,
+        string customerName,
+        string phone,
+        int? excludeCustomerId = null)
+    {
+        var query = _db.Customers.AsNoTracking().Where(c => !c.IsDeleted);
+        if (excludeCustomerId.HasValue)
+            query = query.Where(c => c.CustomerId != excludeCustomerId.Value);
+
+        if (await query.AnyAsync(c => c.CustomerCode == code))
+            return $"Customer code '{code}' already exists.";
+
+        var normalizedName = customerName.ToLowerInvariant();
+        if (await query.AnyAsync(c =>
+                c.CustomerName.Trim().ToLower() == normalizedName &&
+                c.Phone.Trim() == phone))
+            return $"Customer '{customerName}' with phone '{phone}' already exists.";
+
+        return null;
     }
 
     [HttpDelete("{id:int}")]
