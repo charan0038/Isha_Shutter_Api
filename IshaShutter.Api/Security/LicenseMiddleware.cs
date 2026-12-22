@@ -13,7 +13,9 @@ public class LicenseMiddleware
 
     public async Task InvokeAsync(HttpContext context, ILicenseService licenseService)
     {
-        if (!context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
+        if (!context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) ||
+            context.Request.Path.Equals("/api/health", StringComparison.OrdinalIgnoreCase) ||
+            context.Request.Path.Equals("/api/keepalive", StringComparison.OrdinalIgnoreCase))
         {
             await _next(context);
             return;
